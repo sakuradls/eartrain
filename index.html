@@ -664,11 +664,25 @@
             <option value="5-9">中把位 (5-9品)</option>
             <option value="7-12">高把位 (7-12品)</option>
           </select>
-          <div class="seg-toggle" id="fret-mode-toggle">
-            <button data-val="explore" class="active">自由探索</button>
-            <button data-val="quiz-note">测认音</button>
-            <button data-val="quiz-find">找音测验</button>
+          <select id="fret-overlay" class="ctrl-select" aria-label="指板辅助图层">
+            <option value="none">纯音阶视图</option>
+            <option value="semitones">标出半音方块 (BC/EF)</option>
+            <option value="blocks">第1章：积木分层色块</option>
+            <option value="3nps">第4章：一弦三音循环</option>
+          </select>
+        </div>
+
+        <div class="controls-row">
+          <div class="seg-toggle" id="fret-mode-toggle" style="flex:1;justify-content:space-between;">
+            <button data-val="explore" class="active" style="flex:1;">自由探索</button>
+            <button data-val="quiz-note" style="flex:1;">测认音</button>
+            <button data-val="quiz-find" style="flex:1;">找音测验</button>
+            <button data-val="quiz-octave" style="flex:1;">八度音</button>
           </div>
+        </div>
+
+        <div id="fret-theory-tip" style="font-size:12px;color:var(--text-muted);background:rgba(15,23,42,0.45);border:1px solid var(--border);border-radius:10px;padding:7px 10px;margin-bottom:8px;line-height:1.45;">
+          积木核心规律：相邻弦为纯四度，仅 <strong>2弦与3弦</strong> 之间为大三度，图形须向右错开 1 格。
         </div>
 
         <div id="fret-quiz-panel" style="display:none; margin-bottom:10px;">
@@ -816,6 +830,7 @@
       chdEnabled: ['maj', 'min', 'aug', 'dim', 'dom7', 'maj7', 'min7', 'hdim7'],
       fretScale: 'major',
       fretPos: '0-12',
+      fretOverlay: 'none', // 'none' | 'blocks' | '3nps' | 'semitones'
       rhyMeter: 4,
       rhyBpm: 90,
       stats: {
@@ -911,13 +926,18 @@
     };
 
     const SCALES = {
-      major:      { name: '大调音阶',       intervals: [0, 2, 4, 5, 7, 9, 11] },
-      minor:      { name: '自然小调',       intervals: [0, 2, 3, 5, 7, 8, 10] },
-      maj_pent:   { name: '大调五声',       intervals: [0, 2, 4, 7, 9] },
-      min_pent:   { name: '小调五声',       intervals: [0, 3, 5, 7, 10] },
-      blues:      { name: '布鲁斯音阶',     intervals: [0, 3, 5, 6, 7, 10] },
-      dorian:     { name: '多利亚 Dorian',  intervals: [0, 2, 3, 5, 7, 9, 10] },
-      mixolydian: { name: '米克索利迪亚',   intervals: [0, 2, 4, 5, 7, 9, 10] },
+      major:      { name: '自然大调 Ionian',      intervals: [0, 2, 4, 5, 7, 9, 11] },
+      minor:      { name: '自然小调 Aeolian',     intervals: [0, 2, 3, 5, 7, 8, 10] },
+      harm_min:   { name: '和声小音阶 (5→#5)',   intervals: [0, 2, 3, 5, 7, 8, 11] },
+      mel_min:    { name: '旋律/爵士小音阶',      intervals: [0, 2, 3, 5, 7, 9, 11] },
+      maj_pent:   { name: '大调五声 (去4、7)',    intervals: [0, 2, 4, 7, 9] },
+      min_pent:   { name: '小调五声',             intervals: [0, 3, 5, 7, 10] },
+      blues:      { name: '布鲁斯音阶',           intervals: [0, 3, 5, 6, 7, 10] },
+      dorian:     { name: '多利亚 Dorian',        intervals: [0, 2, 3, 5, 7, 9, 10] },
+      phrygian:   { name: '弗里吉亚 Phrygian',    intervals: [0, 1, 3, 5, 7, 8, 10] },
+      lydian:     { name: '利底亚 Lydian',        intervals: [0, 2, 4, 6, 7, 9, 11] },
+      mixolydian: { name: '米克索利迪亚 Mixo',    intervals: [0, 2, 4, 5, 7, 9, 10] },
+      locrian:    { name: '洛克里亚 Locrian',     intervals: [0, 1, 3, 5, 6, 8, 10] },
     };
 
     // 标准吉他调弦（索引0为6弦粗弦 E2，索引5为1弦细弦 E4）
@@ -1240,11 +1260,43 @@
 
           if (h || inScale) {
             const isRoot = h ? !!h.isRoot : (pc === refRoot);
-            const fill = (h && h.isOk) ? '#22c55e' : (isRoot ? '#f59e0b' : '#38bdf8');
-            const textColor = (h && h.isOk) ? '#052e16' : (isRoot ? '#451a03' : '#082f49');
+            let fill = (h && h.isOk) ? '#22c55e' : (isRoot ? '#f59e0b' : '#38bdf8');
+            let textColor = (h && h.isOk) ? '#052e16' : (isRoot ? '#451a03' : '#082f49');
+            let stroke = '#0f172a';
+            let strokeW = 1.5;
+
+            if (!h && opts.overlay === 'semitones') {
+              // 高亮 3-4 (E-F) 与 7-1 (B-C) 半音组
+              const rel = (pc - refRoot + 12) % 12;
+              if (rel === 4 || rel === 5 || rel === 11 || rel === 0) {
+                fill = (rel === 0) ? '#f59e0b' : '#ec4899';
+                textColor = (rel === 0) ? '#451a03' : '#ffffff';
+                stroke = '#fdf2f8';
+              } else {
+                fill = '#334155';
+                textColor = '#e2e8f0';
+              }
+            } else if (!h && opts.overlay === 'blocks') {
+              // 5组横向积木色块 (依据相对主音把位分色)
+              const relFret = (f - (opts.rootAnchorFret ?? 0) + 12) % 12;
+              if (relFret <= 1)      { fill = isRoot ? '#f59e0b' : '#3b82f6'; textColor = isRoot ? '#451a03' : '#fff'; }
+              else if (relFret <= 4) { fill = isRoot ? '#f59e0b' : '#ef4444'; textColor = isRoot ? '#451a03' : '#fff'; }
+              else if (relFret <= 6) { fill = isRoot ? '#f59e0b' : '#22c55e'; textColor = isRoot ? '#451a03' : '#052e16'; }
+              else if (relFret <= 9) { fill = isRoot ? '#f59e0b' : '#a855f7'; textColor = isRoot ? '#451a03' : '#fff'; }
+              else                   { fill = isRoot ? '#f59e0b' : '#f97316'; textColor = isRoot ? '#451a03' : '#fff'; }
+            } else if (!h && opts.overlay === '3nps') {
+              // 一弦三音循环色块：按弦组提示 (6-5蓝 / 4-3绿 / 2-1红)
+              if (s <= 1)      { fill = isRoot ? '#f59e0b' : '#3b82f6'; textColor = isRoot ? '#451a03' : '#fff'; }
+              else if (s <= 3) { fill = isRoot ? '#f59e0b' : '#10b981'; textColor = isRoot ? '#451a03' : '#052e16'; }
+              else             { fill = isRoot ? '#f59e0b' : '#f43f5e'; textColor = isRoot ? '#451a03' : '#fff'; }
+            }
+
+            if (h && h.isTarget) {
+              fill = '#f59e0b'; textColor = '#451a03'; stroke = '#fef3c7'; strokeW = 2.2;
+            }
             const lbl = (h && h.label !== undefined) ? h.label : (h && h.role ? h.role : noteLabel(midi, refRoot));
             svg += `<g class="fb-node" data-s="${s}" data-f="${f}" data-midi="${midi}" style="cursor:pointer;">
-              <circle cx="${cx}" cy="${y}" r="11" fill="${fill}" stroke="#0f172a" stroke-width="1.5"/>
+              <circle cx="${cx}" cy="${y}" r="11" fill="${fill}" stroke="${stroke}" stroke-width="${strokeW}"/>
               <text x="${cx}" y="${y + 3.5}" text-anchor="middle" fill="${textColor}" font-size="10" font-weight="800">${lbl}</text>
             </g>`;
           } else if (opts.interactiveAll) {
@@ -1499,15 +1551,24 @@
             else if (bSt === picked && !isOk) b.classList.add('wrong');
           });
           const info = INTERVALS.find(x => x.st === intCurrent.st);
-          const rPc = intCurrent.rootMidi % 12;
-          const tPc = intCurrent.targetMidi % 12;
-          const rNote = NOTE_NAMES[rPc];
-          const tNote = NOTE_NAMES[tPc];
-          const rSolf = SOLFEGE_NUM[0];
-          const tSolf = SOLFEGE_NUM[intCurrent.st % 12];
+          const fMidi = intCurrent.firstMidi ?? intCurrent.rootMidi;
+          const sMidi = intCurrent.secondMidi ?? intCurrent.targetMidi;
+          const fPc = fMidi % 12;
+          const sPc = sMidi % 12;
+          const fNote = NOTE_NAMES[fPc];
+          const sNote = NOTE_NAMES[sPc];
+          const isDesc = intCurrent.dir === 'desc';
+          // 按「第一个响的音当 1」计算首调走向：下行时落点为 (12 - st) % 12
+          const relStep = isDesc ? ((12 - (intCurrent.st % 12)) % 12) : (intCurrent.st % 12);
+          const fSolf = SOLFEGE_NUM[0];
+          const sSolf = SOLFEGE_NUM[relStep];
+          const dirTag = isDesc ? '下行' : '上行';
+          const solfHint = isDesc && intCurrent.st > 0
+            ? `首音作1：${fSolf} → ${sSolf}（低）`
+            : `首音作1：${fSolf} → ${sSolf}`;
           const fb = document.getElementById('int-feedback');
           fb.className = `feedback-bar show ${isOk ? 'ok' : 'err'}`;
-          fb.innerHTML = `${isOk ? '回答正确！' : '答错了。'}正确答案：<strong>${info.name}（${info.st} 半音）</strong> · 音名：<strong>${rNote} → ${tNote}</strong>（首调：${rSolf} → ${tSolf}）`;
+          fb.innerHTML = `${isOk ? '回答正确！' : '答错了。'}正确答案：<strong>${info.name}（${dirTag} · ${info.st} 半音）</strong> · 音名：<strong>${fNote} → ${sNote}</strong>（${solfHint}）`;
           updateIntervalViz();
         });
       });
@@ -1701,6 +1762,15 @@
         refreshFretboard();
       });
 
+      // 辅助图层下拉
+      const ovSel = document.getElementById('fret-overlay');
+      ovSel.value = state.fretOverlay || 'none';
+      ovSel.addEventListener('change', () => {
+        state.fretOverlay = ovSel.value;
+        saveState();
+        refreshFretboard();
+      });
+
       // 模式切换
       document.querySelectorAll('#fret-mode-toggle button').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -1742,10 +1812,20 @@
       }
       const { minFret, maxFret } = getFretRange();
       const scalePcs = SCALES[state.fretScale].intervals.map(i => (state.keyRoot + i) % 12);
+      const ov = state.fretOverlay || 'none';
+      const tipEl = document.getElementById('fret-theory-tip');
+      if (tipEl) {
+        if (ov === 'semitones') tipEl.innerHTML = '<strong>半音方块 (BC/EF)</strong>：粉色高亮 3-4 (E-F) 与 7-1 (B-C) 相邻半音；其余音按纯四度填入，2-3 弦错开 1 格。';
+        else if (ov === 'blocks') tipEl.innerHTML = '<strong>第1章 · 积木色块</strong>：用蓝/红/绿/紫/橙 5 组相邻互补积木标记指板，两两组合即构成常见 5 个 Pattern。';
+        else if (ov === '3nps') tipEl.innerHTML = '<strong>第4章 · 一弦三音循环</strong>：按弦组区分循环块（蓝/绿/红），记住跨 2-3 弦时向右调整 1 格即可横向串联 Solo。';
+        else tipEl.innerHTML = '积木核心规律：相邻弦为纯四度，仅 <strong>2弦与3弦</strong> 之间为大三度，图形须向右错开 1 格。';
+      }
       renderInstrumentViz(document.getElementById('fret-viz-main'), {
         minFret,
         maxFret,
         refRoot: state.keyRoot,
+        rootAnchorFret: (state.keyRoot - 4 + 12) % 12,
+        overlay: ov,
         showScalePcs: scalePcs,
         interactiveAll: true
       });
@@ -1801,6 +1881,56 @@
           highlights: [{ str, fret, label: '?', isRoot: false }],
           interactiveAll: false
         });
+      } else if (fretMode === 'quiz-octave') {
+        // 第2章：八度音位置测验
+        const str = Math.floor(Math.random() * 4); // 6弦~3弦 (0..3) 优先找高八度
+        const fret = Math.floor(Math.random() * 8); // 0..7品，确保高八度在0..12品内
+        const baseMidi = GUITAR_TUNING[str] + fret;
+        const targetPc = baseMidi % 12;
+        const targetNote = NOTE_NAMES[targetPc];
+        // 计算指板 0-12 品内其他同音（八度）位置
+        const validOctaves = [];
+        for (let s = 0; s < 6; s++) {
+          for (let f = 0; f <= 12; f++) {
+            if (s === str && f === fret) continue;
+            const m = GUITAR_TUNING[s] + f;
+            if (m % 12 === targetPc && Math.abs(m - baseMidi) >= 12) {
+              validOctaves.push(`${s}-${f}`);
+            }
+          }
+        }
+        fretQuiz = { str, fret, midi: baseMidi, targetPc, found: new Set(), validSet: new Set(validOctaves) };
+        document.getElementById('fret-quiz-prompt').textContent = `找出 ${6 - str} 弦 ${fret} 品（${targetNote}）的八度音（共 ${validOctaves.length} 处）`;
+        AudioEngine.playNote(baseMidi, 0.9, 'guitar');
+
+        const renderOct = () => {
+          const hls = [{ str, fret, isTarget: true, label: targetNote }];
+          fretQuiz.found.forEach(k => {
+            const [s, f] = k.split('-').map(Number);
+            hls.push({ str: s, fret: f, isOk: true, label: targetNote });
+          });
+          renderFretboard(document.getElementById('fret-viz-main'), {
+            minFret: 0, maxFret: 12, refRoot: state.keyRoot,
+            highlights: hls,
+            interactiveAll: true,
+            onFretClick: (s, f, m) => {
+              const key = `${s}-${f}`;
+              if (s === str && f === fret) return;
+              if (fretQuiz.validSet.has(key)) {
+                fretQuiz.found.add(key);
+                recordAnswer('fretboard', true);
+                fb.className = 'feedback-bar show ok';
+                fb.textContent = `找对了！${6 - s} 弦 ${f} 品是 ${targetNote} 的八度音（已找到 ${fretQuiz.found.size}/${validOctaves.length}）`;
+                renderOct();
+              } else {
+                recordAnswer('fretboard', false);
+                fb.className = 'feedback-bar show err';
+                fb.textContent = `不是八度音，${6 - s} 弦 ${f} 品是 ${NOTE_NAMES[m % 12]}`;
+              }
+            }
+          });
+        };
+        renderOct();
       } else {
         // 反向找音测验
         const rel = scaleIntervals[Math.floor(Math.random() * scaleIntervals.length)];
