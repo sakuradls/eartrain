@@ -374,6 +374,31 @@
     .black-key.hl-root { background: #d97706; color: #fff; border-color: #fde68a; }
     .black-key.hl-ok { background: #16a34a; color: #fff; border-color: #86efac; }
 
+    /* 音名循环圆圈 (C-D-E-F-G-A-B-C) */
+    .note-cycle-card {
+      margin-top: 10px;
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .note-cycle-title {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+    .note-cycle-svg text {
+      user-select: none;
+    }
+
     /* 子标签页 */
     .subtabs {
       display: flex;
@@ -526,8 +551,8 @@
         <button data-val="piano">钢琴</button>
       </div>
       <div class="seg-toggle" id="namingToggle" aria-label="命名切换">
-        <button data-val="solfege" class="active">唱名</button>
-        <button data-val="note">音名</button>
+        <button data-val="solfege">唱名</button>
+        <button data-val="note" class="active">音名</button>
       </div>
     </div>
   </header>
@@ -546,10 +571,9 @@
           <div class="controls-row">
             <span style="font-size:12px;color:var(--text-muted);">播放方向：</span>
             <select id="int-dir" class="ctrl-select">
-              <option value="random">随机</option>
+              <option value="random">随机（上/下行）</option>
               <option value="asc">上行</option>
               <option value="desc">下行</option>
-              <option value="harm">和声（同时）</option>
             </select>
             <label style="font-size:12px;color:var(--text-muted);display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
               <input type="checkbox" id="int-show-viz" style="width:16px;height:16px;accent-color:var(--primary);" />
@@ -572,6 +596,7 @@
         <div class="options-grid cols-3" id="int-options"></div>
         <div class="feedback-bar" id="int-feedback"></div>
         <div id="int-viz"></div>
+        <div id="int-cycle"></div>
       </div>
     </section>
 
@@ -581,6 +606,11 @@
         <div class="card-header">
           <h2 class="card-title">和弦听辨</h2>
           <span class="badge" id="chd-streak">连击 0</span>
+        </div>
+
+        <div class="subtabs" id="chd-category-tabs" style="margin-bottom:10px;">
+          <button data-cat="triad" class="active">3和弦（三和弦）</button>
+          <button data-cat="seventh">7和弦（七和弦）</button>
         </div>
 
         <details class="settings-box">
@@ -604,6 +634,7 @@
         <div class="options-grid" id="chd-options"></div>
         <div class="feedback-bar" id="chd-feedback"></div>
         <div id="chd-viz"></div>
+        <div id="chd-cycle"></div>
       </div>
     </section>
 
@@ -774,12 +805,13 @@
 
     const DEFAULT_STATE = {
       instrument: 'guitar', // 'guitar' | 'piano'
-      naming: 'solfege',    // 'solfege' | 'note'
+      naming: 'note',       // 'solfege' | 'note'
       keyRoot: 0,           // 0=C .. 11=B
       intDir: 'random',
       intShowViz: true,
       intShowFirstNote: true,
       intEnabled: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+      chdCategory: 'triad', // 'triad' | 'seventh'
       chdMode: 'arp-up',
       chdEnabled: ['maj', 'min', 'aug', 'dim', 'dom7', 'maj7', 'min7', 'hdim7'],
       fretScale: 'major',
@@ -1235,6 +1267,86 @@
     }
 
     /* ============================================================
+     * 4B. C-D-E-F-G-A-B-C 循环圆圈（辅助音程/和弦数数记忆）
+     * ============================================================ */
+    function renderNoteCycle(containerId, opts = {}) {
+      // opts: { highlightPcs?: number[], rootPc?: number, showHint?: string }
+      const el = document.getElementById(containerId);
+      if (!el) return;
+      const ring = [
+        { pc: 0,  note: 'C', solf: '1' },
+        { pc: 2,  note: 'D', solf: '2' },
+        { pc: 4,  note: 'E', solf: '3' },
+        { pc: 5,  note: 'F', solf: '4' },
+        { pc: 7,  note: 'G', solf: '5' },
+        { pc: 9,  note: 'A', solf: '6' },
+        { pc: 11, note: 'B', solf: '7' },
+      ];
+      const hlSet = new Set(opts.highlightPcs || []);
+      const rootPc = opts.rootPc;
+
+      const size = 188, cx = size / 2, cy = size / 2, r = 68;
+      let svg = `<svg class="note-cycle-svg" viewBox="0 0 ${size} ${size}" width="176" height="176">`;
+      // 背景圆环与顺时针方向箭头
+      svg += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#334155" stroke-width="2" stroke-dasharray="4,3"/>`;
+      svg += `<text x="${cx}" y="${cy - 4}" text-anchor="middle" fill="#64748b" font-size="10" font-weight="700">顺时针 +1 度</text>`;
+      svg += `<text x="${cx}" y="${cy + 10}" text-anchor="middle" fill="#475569" font-size="9">E-F / B-C 为半音</text>`;
+
+      // 计算 7 个自然音节点坐标（从正上方 C 开始顺时针）
+      const pts = ring.map((item, idx) => {
+        const angle = (-90 + idx * (360 / 7)) * Math.PI / 180;
+        return {
+          ...item,
+          x: cx + r * Math.cos(angle),
+          y: cy + r * Math.sin(angle),
+        };
+      });
+
+      // 在节点间画半音小标记
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i];
+        const b = pts[(i + 1) % pts.length];
+        if ((a.pc === 4 && b.pc === 5) || (a.pc === 11 && b.pc === 0)) {
+          const midAngle = (-90 + (i + 0.5) * (360 / 7)) * Math.PI / 180;
+          const mx = cx + (r + 14) * Math.cos(midAngle);
+          const my = cy + (r + 14) * Math.sin(midAngle);
+          svg += `<text x="${mx}" y="${my + 3}" text-anchor="middle" fill="#f59e0b" font-size="9" font-weight="800">半</text>`;
+        }
+      }
+
+      // 绘制节点
+      pts.forEach(p => {
+        const isRoot = rootPc !== undefined && p.pc === rootPc;
+        const isHl = hlSet.has(p.pc);
+        const fill = isRoot ? '#f59e0b' : (isHl ? '#38bdf8' : '#1e293b');
+        const stroke = isRoot ? '#fde68a' : (isHl ? '#7dd3fc' : '#475569');
+        const txtCol = isRoot ? '#451a03' : (isHl ? '#082f49' : '#e2e8f0');
+        const lbl = p.note; // 循环圈固定显示音名 C-D-E-F-G-A-B
+        svg += `<g data-pc="${p.pc}" style="cursor:pointer;">
+          <circle cx="${p.x}" cy="${p.y}" r="16" fill="${fill}" stroke="${stroke}" stroke-width="1.8"/>
+          <text x="${p.x}" y="${p.y + 4.5}" text-anchor="middle" fill="${txtCol}" font-size="12" font-weight="800">${lbl}</text>
+        </g>`;
+      });
+      svg += `</svg>`;
+
+      const hintText = opts.showHint || 'C → D → E → F → G → A → B → C';
+      el.innerHTML = `<div class="note-cycle-card">
+        <div class="note-cycle-title">
+          <span>音名循环圆圈</span>
+          <span>${hintText}</span>
+        </div>
+        ${svg}
+      </div>`;
+
+      el.querySelectorAll('[data-pc]').forEach(node => {
+        node.addEventListener('click', () => {
+          const pc = Number(node.dataset.pc);
+          AudioEngine.playNote(60 + pc, 0.7);
+        });
+      });
+    }
+
+    /* ============================================================
      * 5. 模块 1：音程练习
      * ============================================================ */
     let intCurrent = null;
@@ -1261,6 +1373,7 @@
       });
 
       const dirSel = document.getElementById('int-dir');
+      if (state.intDir === 'harm') { state.intDir = 'random'; saveState(); }
       dirSel.value = state.intDir;
       dirSel.addEventListener('change', () => {
         state.intDir = dirSel.value;
@@ -1297,8 +1410,8 @@
       const st = pool[Math.floor(Math.random() * pool.length)];
       const rootMidi = 48 + Math.floor(Math.random() * 14); // C3 - D4
       let dir = state.intDir;
-      if (dir === 'random') {
-        dir = ['asc', 'desc', 'harm'][Math.floor(Math.random() * 3)];
+      if (dir === 'random' || dir === 'harm') {
+        dir = ['asc', 'desc'][Math.floor(Math.random() * 2)];
       }
       const firstMidi = dir === 'desc' ? (rootMidi + st) : rootMidi;
       const secondMidi = dir === 'desc' ? rootMidi : (rootMidi + st);
@@ -1338,22 +1451,32 @@
       } else {
         vizEl.innerHTML = '';
       }
+      // 同步刷新音程循环圆圈
+      if (intAnswered) {
+        renderNoteCycle('int-cycle', {
+          rootPc: intCurrent.rootMidi % 12,
+          highlightPcs: [intCurrent.rootMidi % 12, intCurrent.targetMidi % 12],
+          showHint: '已高亮当前音程（点圆可发声）'
+        });
+      } else {
+        const showF = state.intShowFirstNote !== false;
+        renderNoteCycle('int-cycle', {
+          rootPc: showF ? (intCurrent.firstMidi ?? intCurrent.rootMidi) % 12 : undefined,
+          highlightPcs: [],
+          showHint: '点击圆圈可试听自然音'
+        });
+      }
     }
 
     function playInterval(forceSlow) {
       if (!intCurrent) return;
       AudioEngine.stopAll();
       const { rootMidi, targetMidi, dir } = intCurrent;
-      if (!forceSlow && dir === 'harm') {
-        AudioEngine.playNote(rootMidi, 1.1);
-        AudioEngine.playNote(targetMidi, 1.1);
-      } else {
-        const first = dir === 'desc' ? targetMidi : rootMidi;
-        const second = dir === 'desc' ? rootMidi : targetMidi;
-        const gap = forceSlow ? 850 : 480;
-        AudioEngine.playNote(first, 0.75);
-        AudioEngine.schedule(() => AudioEngine.playNote(second, 0.9), gap);
-      }
+      const first = dir === 'desc' ? targetMidi : rootMidi;
+      const second = dir === 'desc' ? rootMidi : targetMidi;
+      const gap = forceSlow ? 850 : 480;
+      AudioEngine.playNote(first, 0.75);
+      AudioEngine.schedule(() => AudioEngine.playNote(second, 0.9), gap);
     }
 
     function renderIntervalOptions() {
@@ -1393,19 +1516,32 @@
     /* ============================================================
      * 6. 模块 2：和弦练习
      * ============================================================ */
+    const CHORD_CATEGORIES = {
+      triad:   ['maj', 'min', 'aug', 'dim'],
+      seventh: ['dom7', 'maj7', 'min7', 'hdim7'],
+    };
+
     let chdCurrent = null;
     let chdAnswered = false;
 
-    function initChords() {
+    function getChordPool() {
+      const catKeys = CHORD_CATEGORIES[state.chdCategory] || CHORD_CATEGORIES.triad;
+      const enabledInCat = catKeys.filter(k => state.chdEnabled.includes(k));
+      return enabledInCat.length >= 2 ? enabledInCat : catKeys;
+    }
+
+    function renderChordChips() {
       const grp = document.getElementById('chd-groups');
-      grp.innerHTML = Object.entries(CHORDS).map(([k, v]) =>
-        `<button class="chip ${state.chdEnabled.includes(k) ? 'active' : ''}" data-key="${k}">${v.name}</button>`
+      const catKeys = CHORD_CATEGORIES[state.chdCategory] || CHORD_CATEGORIES.triad;
+      grp.innerHTML = catKeys.map(k =>
+        `<button class="chip ${state.chdEnabled.includes(k) ? 'active' : ''}" data-key="${k}">${CHORDS[k].name}</button>`
       ).join('');
       grp.querySelectorAll('.chip').forEach(btn => {
         btn.addEventListener('click', () => {
           const k = btn.dataset.key;
+          const enabledInCat = catKeys.filter(x => state.chdEnabled.includes(x));
           if (state.chdEnabled.includes(k)) {
-            if (state.chdEnabled.length <= 2) return;
+            if (enabledInCat.length <= 2) return;
             state.chdEnabled = state.chdEnabled.filter(x => x !== k);
           } else {
             state.chdEnabled.push(k);
@@ -1415,6 +1551,22 @@
           renderChordOptions();
         });
       });
+    }
+
+    function initChords() {
+      const catBtns = document.querySelectorAll('#chd-category-tabs button');
+      catBtns.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.cat === (state.chdCategory || 'triad'));
+        btn.addEventListener('click', () => {
+          state.chdCategory = btn.dataset.cat;
+          catBtns.forEach(b => b.classList.toggle('active', b === btn));
+          saveState();
+          renderChordChips();
+          newChordQuestion();
+        });
+      });
+
+      renderChordChips();
 
       const modeSel = document.getElementById('chd-mode');
       modeSel.value = state.chdMode;
@@ -1432,12 +1584,13 @@
     function newChordQuestion() {
       AudioEngine.stopAll();
       chdAnswered = false;
-      const pool = state.chdEnabled.length ? state.chdEnabled : ['maj', 'min'];
+      const pool = getChordPool();
       const key = pool[Math.floor(Math.random() * pool.length)];
       const rootMidi = 48 + Math.floor(Math.random() * 12);
       chdCurrent = { key, rootMidi, notes: CHORDS[key].intervals.map(i => rootMidi + i) };
       document.getElementById('chd-feedback').className = 'feedback-bar';
       document.getElementById('chd-viz').innerHTML = '';
+      renderNoteCycle('chd-cycle', { rootPc: undefined, highlightPcs: [], showHint: '点击圆圈可试听自然音' });
       renderChordOptions();
       playChord();
     }
@@ -1449,13 +1602,19 @@
       if (state.chdMode === 'block') {
         notes.forEach(m => AudioEngine.playNote(m, 1.3));
       } else {
-        notes.forEach((m, i) => AudioEngine.schedule(() => AudioEngine.playNote(m, 0.9), i * 240));
+        const stepMs = 240;
+        notes.forEach((m, i) => AudioEngine.schedule(() => AudioEngine.playNote(m, 0.85), i * stepMs));
+        const blockDelay = notes.length * stepMs + 280;
+        AudioEngine.schedule(() => {
+          chdCurrent.notes.forEach(m => AudioEngine.playNote(m, 1.3));
+        }, blockDelay);
       }
     }
 
     function renderChordOptions() {
       const box = document.getElementById('chd-options');
-      box.innerHTML = state.chdEnabled.map(k =>
+      const pool = getChordPool();
+      box.innerHTML = pool.map(k =>
         `<button class="opt-btn" data-key="${k}"><span>${CHORDS[k].name}</span><span class="sub">${CHORDS[k].abbr}</span></button>`
       ).join('');
       box.querySelectorAll('.opt-btn').forEach(btn => {
@@ -1481,6 +1640,11 @@
               isRoot: i === 0,
               role: ch.roles[i]
             }))
+          });
+          renderNoteCycle('chd-cycle', {
+            rootPc: chdCurrent.rootMidi % 12,
+            highlightPcs: chdCurrent.notes.map(m => m % 12),
+            showHint: '已高亮和弦自然音（点圆可发声）'
           });
         });
       });
@@ -2010,6 +2174,14 @@
           nameBtns.forEach(x => x.classList.toggle('active', x === b));
           saveState();
           refreshFretboard();
+          updateIntervalViz();
+          if (chdCurrent) {
+            renderNoteCycle('chd-cycle', {
+              rootPc: chdAnswered ? (chdCurrent.rootMidi % 12) : undefined,
+              highlightPcs: chdAnswered ? chdCurrent.notes.map(m => m % 12) : [],
+              showHint: chdAnswered ? '已高亮和弦自然音（点圆可发声）' : '点击圆圈可试听自然音'
+            });
+          }
         });
       });
 
